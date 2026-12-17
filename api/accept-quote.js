@@ -10,9 +10,10 @@ const SB = require("./_supabase");
 const QP = require('./_quote-payments');
 const CN = require('./_care-notice');
 
-// Installations are booked out for 2026: anything accepted before 1 January 2027 (Brisbane) is a 2027 install.
+// Keep the booked-out tag disabled while December installation capacity is available.
+const BOOKED_OUT_TAG_ENABLED = false;
 function nextYearTag(now = new Date()) {
-  return now.getTime() < Date.parse("2027-01-01T00:00:00+10:00") ? "2027 INSTALL" : "";
+  return BOOKED_OUT_TAG_ENABLED && now.getTime() < Date.parse("2027-01-01T00:00:00+10:00") ? "2027 INSTALL" : "";
 }
 
 async function logAcceptance({ ref, customerName, lead, payableToday, paymentMethod, address, billing }) {

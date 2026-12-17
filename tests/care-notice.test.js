@@ -20,6 +20,11 @@ test('the accept page pop-up carries exactly the approved wording and version', 
   assert.match(fs.readFileSync(require.resolve('../accept.html'), 'utf8'), new RegExp(`careNoticeVersion:[^\\n]*"${CN.VERSION}"`));
 });
 
+test('December availability keeps the booked-out customer and staff tags disabled', () => {
+  assert.match(fs.readFileSync(require.resolve('../accept.html'), 'utf8'), /BOOKED_OUT_NOTICE_ENABLED = false/);
+  assert.match(fs.readFileSync(require.resolve('../api/accept-quote'), 'utf8'), /BOOKED_OUT_TAG_ENABLED = false/);
+});
+
 // ---- PDF ----
 test('the PDF is one A4 page, titled, and survives names with accents, emoji and other scripts', async () => {
   const { PDFDocument } = require('pdf-lib');

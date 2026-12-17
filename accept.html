@@ -215,7 +215,7 @@
         <p>Problems are uncommon, but if one ever happens, here's exactly what to do.</p>
       </div>
       <div class="notice-body">
-        <!-- Booked out for 2026: shown until 1 January 2027 (Brisbane), matching nextYearTag() in api/accept-quote.js. -->
+        <!-- Temporary capacity notice. Keep hidden while December bookings are available. -->
         <div class="nsafe nred" id="nextYearNotice" hidden><strong>We're booked out for 2026.</strong> If you accept now, your <span id="nextYearWork">installation</span> will be in 2027. This is after Queensland's 1 January 2027 smoke alarm deadline. Please keep your current alarms working and tested.</div>
         <div class="nsit">If an alarm is faulty, or sounds or chirps for no obvious reason</div>
         <ol class="nsteps">
@@ -260,7 +260,8 @@
     document.querySelector(".nsit").textContent = care.SITUATION;
     document.querySelector("#noticeTickRow span").textContent = care.TICK;
   }
-  if (Date.now() < Date.parse("2027-01-01T00:00:00+10:00")) {
+  var BOOKED_OUT_NOTICE_ENABLED = false;
+  if (BOOKED_OUT_NOTICE_ENABLED && Date.now() < Date.parse("2027-01-01T00:00:00+10:00")) {
     document.getElementById("nextYearNotice").hidden = false;
     if (mode === "inspect") document.getElementById("nextYearWork").textContent = "inspection";
   }
