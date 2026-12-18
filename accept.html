@@ -215,8 +215,8 @@
         <p>Problems are uncommon, but if one ever happens, here's exactly what to do.</p>
       </div>
       <div class="notice-body">
-        <!-- Manually controlled capacity notice: visible only while December bookings remain open. -->
-        <div class="nsafe nred" id="nextYearNotice" hidden><strong>Only a few December installation slots remain.</strong> Bookings are first come, first served. If you can see this message, December availability is still open, but your date is only secured once your booking is confirmed. If December fills before then, we'll offer you our earliest January appointment.</div>
+        <!-- Booked-out notice: shown until 1 January 2027 (Brisbane), matching nextYearTag() in api/accept-quote.js. -->
+        <div class="nsafe nred" id="nextYearNotice" hidden><strong>We're fully booked for December 2026.</strong> If you accept now, your <span id="nextYearWork">installation</span> will be scheduled for January 2027. Our team will contact you to confirm your appointment. This is after Queensland's 1 January 2027 smoke alarm deadline. Please keep your current alarms working and tested.</div>
         <div class="nsit">If an alarm is faulty, or sounds or chirps for no obvious reason</div>
         <ol class="nsteps">
           <li><div class="n">1</div><div><b>Get in touch</b><span>Call <a href="tel:+61475184984">0475&nbsp;184&nbsp;984</a> or reply to your quote email. Tell us which alarm and what it's doing, and send a photo if you can.</span></div></li>
@@ -260,9 +260,10 @@
     document.querySelector(".nsit").textContent = care.SITUATION;
     document.querySelector("#noticeTickRow span").textContent = care.TICK;
   }
-  var DECEMBER_AVAILABILITY_NOTICE_ENABLED = true;
-  if (DECEMBER_AVAILABILITY_NOTICE_ENABLED && Date.now() < Date.parse("2027-01-01T00:00:00+10:00")) {
+  var BOOKED_OUT_NOTICE_ENABLED = true;
+  if (BOOKED_OUT_NOTICE_ENABLED && Date.now() < Date.parse("2027-01-01T00:00:00+10:00")) {
     document.getElementById("nextYearNotice").hidden = false;
+    if (mode === "inspect") document.getElementById("nextYearWork").textContent = "inspection";
   }
   var alarms = Math.max(0, Math.min(50, parseInt(p.get("alarms"), 10) || 0));
   var ctrl = Math.max(0, Math.min(10, parseInt(p.get("ctrl"), 10) || 0));

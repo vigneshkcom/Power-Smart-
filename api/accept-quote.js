@@ -10,8 +10,8 @@ const SB = require("./_supabase");
 const QP = require('./_quote-payments');
 const CN = require('./_care-notice');
 
-// Keep the booked-out tag disabled while December installation capacity is available.
-const BOOKED_OUT_TAG_ENABLED = false;
+// December is fully booked: new acceptances before 1 January 2027 (Brisbane) are for January installation.
+const BOOKED_OUT_TAG_ENABLED = true;
 function nextYearTag(now = new Date()) {
   return BOOKED_OUT_TAG_ENABLED && now.getTime() < Date.parse("2027-01-01T00:00:00+10:00") ? "2027 INSTALL" : "";
 }
@@ -126,7 +126,7 @@ module.exports = async (req, res) => {
         <div style="background:#0B1B1F;color:#fff;padding:16px 20px;border-radius:10px 10px 0 0;">
           <strong style="font-size:16px;">Quote accepted - ${Q.escapeHtml(ref || "no ref")}</strong>
         </div>
-        ${tag ? `<div style="background:#FFF3CD;color:#664D03;padding:12px 20px;font-size:14px;font-weight:bold;">${tag}: accepted for installation next year. Do not book in 2026.</div>` : ""}
+        ${tag ? `<div style="background:#FFF3CD;color:#664D03;padding:12px 20px;font-size:14px;font-weight:bold;">${tag}: accepted for January 2027 scheduling. Do not book in December 2026.</div>` : ""}
         <div style="border:1px solid #eee;border-top:none;padding:20px;border-radius:0 0 10px 10px;">
           <p style="margin:0 0 12px;font-size:14px;"><strong>${Q.escapeHtml(customerName || "A customer")}</strong> has accepted their ${serviceMode === "inspect" ? "inspection" : "installation"} quote${paymentMethod === "phone" ? ` and requested a call to arrange the ${Q.fmt(q.payableToday)} ${serviceMode === "inspect" ? "inspection" : "electrician call-out"} fee.` : ` and been sent to secure online checkout to pay the ${Q.fmt(q.payableToday)} ${serviceMode === "inspect" ? "inspection" : "electrician call-out"} fee.`}</p>
           <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:14px;">
@@ -147,7 +147,7 @@ module.exports = async (req, res) => {
     const paymentText = paymentMethod === "phone"
       ? `requested a call to arrange the ${Q.fmt(q.payableToday)} fee`
       : `was sent to secure online checkout for the ${Q.fmt(q.payableToday)} fee`;
-    const text = `${tag ? `${tag}: accepted for installation next year. Do not book in 2026.\n\n` : ""}Quote accepted - ${ref || "no ref"}\n\n${customerName || "A customer"} accepted their ${serviceMode} quote and ${paymentText}.\n\nCustomer: ${customerName || "Not provided"}\nEmail: ${customerEmail || "Not provided"}\nInstallation address: ${address.full}\nRef: ${ref || "Not provided"}\nPayment method: ${paymentMethod === "phone" ? "Call requested" : "Online payment"}\n${agentName ? "Prepared by: " + agentName + "\n" : ""}\n${q.lines.map((l) => `- ${l.label} (${l.qty}): ${Q.fmt(l.amount)}`).join("\n")}\nTotal (incl. GST): ${Q.fmt(q.total)}`;
+    const text = `${tag ? `${tag}: accepted for January 2027 scheduling. Do not book in December 2026.\n\n` : ""}Quote accepted - ${ref || "no ref"}\n\n${customerName || "A customer"} accepted their ${serviceMode} quote and ${paymentText}.\n\nCustomer: ${customerName || "Not provided"}\nEmail: ${customerEmail || "Not provided"}\nInstallation address: ${address.full}\nRef: ${ref || "Not provided"}\nPayment method: ${paymentMethod === "phone" ? "Call requested" : "Online payment"}\n${agentName ? "Prepared by: " + agentName + "\n" : ""}\n${q.lines.map((l) => `- ${l.label} (${l.qty}): ${Q.fmt(l.amount)}`).join("\n")}\nTotal (incl. GST): ${Q.fmt(q.total)}`;
 
     try {
       const { Resend } = require('./_transactional-mail');

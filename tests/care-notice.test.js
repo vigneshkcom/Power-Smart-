@@ -20,14 +20,15 @@ test('the accept page pop-up carries exactly the approved wording and version', 
   assert.match(fs.readFileSync(require.resolve('../accept.html'), 'utf8'), new RegExp(`careNoticeVersion:[^\\n]*"${CN.VERSION}"`));
 });
 
-test('December availability shows a first-come notice without enabling the booked-out staff tag', () => {
+test('December booked-out notice and January installation tag are enabled together', () => {
   const page = fs.readFileSync(require.resolve('../accept.html'), 'utf8');
-  assert.match(page, /DECEMBER_AVAILABILITY_NOTICE_ENABLED = true/);
-  assert.match(page, /Only a few December installation slots remain/);
-  assert.match(page, /first come, first served/);
-  assert.match(page, /date is only secured once your booking is confirmed/);
-  assert.match(page, /earliest January appointment/);
-  assert.match(fs.readFileSync(require.resolve('../api/accept-quote'), 'utf8'), /BOOKED_OUT_TAG_ENABLED = false/);
+  assert.match(page, /BOOKED_OUT_NOTICE_ENABLED = true/);
+  assert.match(page, /fully booked for December 2026/);
+  assert.match(page, /scheduled for January 2027/);
+  assert.match(page, /2027-01-01T00:00:00\+10:00/);
+  const handler = fs.readFileSync(require.resolve('../api/accept-quote'), 'utf8');
+  assert.match(handler, /BOOKED_OUT_TAG_ENABLED = true/);
+  assert.match(handler, /accepted for January 2027 scheduling/);
 });
 
 // ---- PDF ----
