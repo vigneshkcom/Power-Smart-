@@ -36,8 +36,12 @@ function weekEnding(to) {
 }
 const utcLabel = (d, o) => new Intl.DateTimeFormat("en-AU", { timeZone: "UTC", ...o }).format(d).replace(",", "");
 
+function calloutPay(r) {
+  return r.contractor_callout == null ? RATES.callout : Math.round(Number(r.contractor_callout) * 100);
+}
+
 function jobPay(r) {
-  return RATES.callout + (r.battery + r.untyped) * RATES.battery + r.hardwired * RATES.hardwired + r.controllers * RATES.controller;
+  return calloutPay(r) + (r.battery + r.untyped) * RATES.battery + r.hardwired * RATES.hardwired + r.controllers * RATES.controller;
 }
 
 // Extra lines typed by the office: [{ label, qty, price }] with price in dollars ex GST (negative for a deduction).
@@ -63,8 +67,13 @@ function buildPo({ tech, rows, from, to, extra, payDate, issued = new Date() }) 
   const jobs = rows;
   const sum = (k) => jobs.reduce((n, r) => n + (r[k] || 0), 0);
   const battery = sum("battery") + sum("untyped"), hardwired = sum("hardwired"), controllers = sum("controllers");
+  const calloutCounts = new Map();
+  for (const r of jobs) {
+    const rate = calloutPay(r);
+    if (rate > 0) calloutCounts.set(rate, (calloutCounts.get(rate) || 0) + 1);
+  }
   const lines = [
-    { label: "Call-out", qty: jobs.length, unit_cents: RATES.callout },
+    ...Array.from(calloutCounts, ([unit_cents, qty]) => ({ label: "Call-out", qty, unit_cents })),
     { label: "Battery smoke alarm installed", qty: battery, unit_cents: RATES.battery },
     { label: "Hardwired smoke alarm installed", qty: hardwired, unit_cents: RATES.hardwired },
     { label: "Remote controller installed", qty: controllers, unit_cents: RATES.controller },
