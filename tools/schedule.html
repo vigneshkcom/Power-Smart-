@@ -619,14 +619,14 @@
         <label class="po-f">Message<textarea id="po-intro" rows="5"></textarea></label>
         <div class="section-label" style="margin-top:1rem">Purchase order lines <span class="hint" id="po-period"></span></div>
         <div class="rp-scroll"><table class="rp-table" id="po-lines"></table></div>
-        <div class="section-label" style="margin-top:.9rem">Extra lines <span class="hint">Price ex GST. Use a negative price for a deduction</span></div>
+        <div class="section-label" style="margin-top:.9rem">Additional fees / deductions <span class="hint">Enter the unit price excluding GST. Use a negative price for a deduction.</span></div>
         <div id="po-extra"></div>
-        <button class="btn btn-ghost" id="po-add" style="margin-top:.5rem">+ Add line</button>
+        <button class="btn btn-ghost" id="po-add" style="margin-top:.5rem">+ Add fee or deduction</button>
         <div class="po-sum"><span>Subtotal (ex GST)</span><span id="po-sub">$0.00</span></div>
         <div class="po-sum"><span>GST (10%)</span><span id="po-gst">$0.00</span></div>
         <div class="po-total"><span>Total (inc GST)</span><span id="po-total">$0.00</span></div>
       </div>
-      <div class="modal-foot"><span class="hint" id="po-hint">The PDF is attached. A copy goes to vignesh@powersmartco.com.au.</span><span class="spacer"></span>
+      <div class="modal-foot"><span class="hint" id="po-hint">Sent from support@powersmartco.com.au, BCC to vignesh@powersmartco.com.au.</span><span class="spacer"></span>
         <button class="btn btn-ghost" id="po-cancel">Cancel</button><button class="btn btn-ghost" id="po-pdf">Preview PDF</button><button class="btn btn-primary" id="po-send">Send purchase order</button></div>
     </div>
   </div>
@@ -966,8 +966,9 @@
       else { n.untyped = Number(j.alarms) || 0; sales = n.untyped * (Date.parse(j.created_at) >= ALARM_CUTOVER_UTC ? SELL.alarm : SELL.alarmEarlier); }
     }
     if (n.untyped) estimated = true;   // alarm type not recorded: treat as battery for now
-    var callout = j.contractor_callout_override_cents == null ? PAY.callout : Number(j.contractor_callout_override_cents);
-    var elec = callout + n.hardwired * PAY.hardwired + (n.battery + n.untyped) * PAY.battery + n.controller * PAY.controller;
+    var rates = (techById(j.electrician_id) || {}).contractor_rates || PAY;
+    var callout = j.contractor_callout_override_cents == null ? rates.callout : Number(j.contractor_callout_override_cents);
+    var elec = callout + n.hardwired * rates.hardwired + (n.battery + n.untyped) * rates.battery + n.controller * rates.controller;
     var gst = Math.round(sales * GST_PCT / (100 + GST_PCT));
     var stripe = sales > 0 ? Math.round(sales * STRIPE.pct / 100) + STRIPE.fixed : 0;
     return { n:n, alarms:n.hardwired + n.battery + n.untyped, sales:sales, gst:gst, rev:sales - gst, callout:callout, elec:elec, stripe:stripe, profit:sales - gst - elec - stripe, estimated:estimated };
@@ -1898,7 +1899,9 @@
   function poPreview(opts){
     opts = opts || {};
     var n = ++po.seq;
-    $("po-send").disabled = true; $("po-hint").textContent = "Loading…";
+    clearTimeout(poTimer);
+    po.ok = false;
+    $("po-send").disabled = true; $("po-pdf").disabled = true; $("po-hint").textContent = "Calculating…";
     jobsApi(Object.assign({ action:"po_preview" }, poBody())).then(function(d){
       if (n !== po.seq) return;
       var p = d.po;
@@ -1906,14 +1909,14 @@
       if (opts.resetEmail || !po.emailEdited) $("po-email").value = p.electrician.email || "";
       if (opts.resetIntro || !po.introEdited) $("po-intro").value = d.intro;
       var auto = p.lines.filter(function(l){ return !l.extra; });
-      $("po-lines").innerHTML = '<thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Rate</th><th class="n">Amount</th></tr></thead><tbody>' +
+      $("po-lines").innerHTML = '<thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Rate (ex GST)</th><th class="n">Amount (ex GST)</th></tr></thead><tbody>' +
         (auto.length ? auto.map(function(l){ return '<tr><td>' + esc(l.label) + '</td><td class="n">' + l.qty + '</td><td class="n">' + rpMoney(l.unit_cents / 100) + '</td><td class="n">' + rpMoney(l.amount_cents / 100) + '</td></tr>'; }).join("")
           : '<tr><td class="empty" colspan="4">No completed jobs for this electrician in this period.</td></tr>') + '</tbody>';
       $("po-sub").textContent = rpMoney(p.subtotal_cents / 100); $("po-gst").textContent = rpMoney(p.gst_cents / 100);
       $("po-total").textContent = rpMoney(p.total_cents / 100);
       po.ok = p.lines.length > 0;
-      $("po-send").disabled = !po.ok;
-      $("po-hint").textContent = "The PDF is attached. A copy goes to vignesh@powersmartco.com.au.";
+      $("po-send").disabled = !po.ok; $("po-pdf").disabled = !po.ok;
+      $("po-hint").textContent = "Sent from support@powersmartco.com.au, BCC to vignesh@powersmartco.com.au.";
     }).catch(function(err){ if (n === po.seq){ $("po-hint").textContent = err.message; $("po-send").disabled = true; } });
   }
   function poRenderExtra(){
@@ -1946,7 +1949,10 @@
   $("po-extra").addEventListener("input", function(e){
     var row = e.target.closest(".po-x"); if (!row) return;
     po.extra[+row.dataset.i][e.target.dataset.f] = e.target.value;
-    clearTimeout(poTimer); poTimer = setTimeout(function(){ poPreview({}); }, 500);
+    clearTimeout(poTimer); ++po.seq; po.ok = false;
+    $("po-send").disabled = true; $("po-pdf").disabled = true;
+    $("po-hint").textContent = "Calculating…";
+    poTimer = setTimeout(function(){ poPreview({}); }, 500);
   });
   $("po-extra").addEventListener("click", function(e){
     var d = e.target.closest("[data-del]"); if (!d) return;
@@ -1968,11 +1974,11 @@
   $("po-send").addEventListener("click", function(){
     var to = $("po-email").value.trim();
     if (!to){ toast("Enter an email address to send to"); return; }
-    if (!confirm("Email this purchase order to " + to + "? A copy goes to vignesh@powersmartco.com.au.")) return;
+    if (!confirm("Email this purchase order to " + to + " from support@powersmartco.com.au? A private BCC goes to vignesh@powersmartco.com.au.")) return;
     var btn = this; btn.disabled = true;
     jobsApi(Object.assign({ action:"po_send", to_email: to, intro: $("po-intro").value,
       send_as: state.agent === "Sam" ? "sam" : state.agent === "Sunny" ? "sunny" : "customer_service" }, poBody()))
-      .then(function(d){ toast(d.title + " sent to " + d.to + (d.cc ? " (cc " + d.cc + ")" : "")); $("po-overlay").classList.remove("show"); })
+      .then(function(d){ toast(d.title + " sent to " + d.to + (d.bcc ? " (BCC " + d.bcc + ")" : "")); $("po-overlay").classList.remove("show"); })
       .catch(function(err){ toast(err.message); }).finally(function(){ btn.disabled = !po.ok; });
   });
 
