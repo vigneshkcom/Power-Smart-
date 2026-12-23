@@ -121,10 +121,10 @@ ${po.lines.map((l) => `<tr><td style="${cell}">${esc(l.label)}</td><td align="ri
 ${sumRow("Subtotal (ex GST)", dollars(po.subtotal_cents))}${sumRow(`GST (${GST_PCT}%)`, dollars(po.gst_cents))}${sumRow("Total (inc GST)", dollars(po.total_cents), true)}
 </table>
 <p style="font-size:12px;color:#8AA0A5;margin-top:12px;">Please see the attached PDF for a job-by-job breakdown. If anything doesn&#39;t look right, just reply to this email.</p>
-<p style="margin:18px 0 0;color:#0B1B1F;">Regards,<br><strong>Vignesh</strong><br>Power Smart Pty Ltd</p></div>`;
+<p style="margin:18px 0 0;color:#0B1B1F;">Regards,<br><strong>Anirudh Ahlawat</strong><br>Power Smart Pty Ltd</p></div>`;
   const text = `${intro}\n\n` +
     po.lines.map((l) => `${l.label}: ${l.qty} x ${dollars(l.unit_cents)} = ${dollars(l.amount_cents)}`).join("\n") +
-    `\n\nSubtotal (ex GST): ${dollars(po.subtotal_cents)}\nGST (${GST_PCT}%): ${dollars(po.gst_cents)}\nTotal (inc GST): ${dollars(po.total_cents)}\n\nPlease see the attached PDF for a job-by-job breakdown. If anything doesn't look right, just reply to this email.\n\nRegards,\nVignesh\nPower Smart Pty Ltd`;
+    `\n\nSubtotal (ex GST): ${dollars(po.subtotal_cents)}\nGST (${GST_PCT}%): ${dollars(po.gst_cents)}\nTotal (inc GST): ${dollars(po.total_cents)}\n\nPlease see the attached PDF for a job-by-job breakdown. If anything doesn't look right, just reply to this email.\n\nRegards,\nAnirudh Ahlawat\nPower Smart Pty Ltd`;
   return { html, text, subject: po.title };
 }
 
