@@ -11,6 +11,7 @@
 
 const { sb, configured } = require("./_supabase");
 const PaymentSummary = require('./_payment-summary');
+const { ratesFor } = require('./_po');
 
 // Passcode staff enter to open the portal (keep in sync with api/pipeline.js).
 const PORTAL_KEY = "2026";
@@ -254,7 +255,7 @@ async function reportData(from, to, techId) {
       battery: c.battery + c.warranty_battery, hardwired: c.hardwired + c.warranty_hardwired, untyped: c.untyped,
       alarms: c.battery + c.hardwired + c.untyped + c.warranty_battery + c.warranty_hardwired,
       controllers: c.controllers, inspections: c.inspections, other: c.other.join(", "),
-      contractor_callout: (j.contractor_callout_override_cents == null ? 3500 : j.contractor_callout_override_cents) / 100,
+      contractor_callout: (j.contractor_callout_override_cents == null ? ratesFor(j.electrician_id).callout : j.contractor_callout_override_cents) / 100,
       invoice, payment: j.pay_status === "paid" ? `Paid by ${METHOD_WORD[j.pay_method || "card"] || j.pay_method}` : (PAY_LABEL[j.pay_status] || ""),
       paid_card: paidSplit(j).card, paid_cash: paidSplit(j).cash, paid_other: paidSplit(j).other, cash_receipt: Boolean(j.pay_receipt),
       to_collect: j.pay_status === "later" ? (j.amount_due_cents || 0) / 100 : 0,
@@ -360,7 +361,7 @@ module.exports = async (req, res) => {
         sb(`jobs?select=*&electrician_id=not.is.null&scheduled_start=gte.${encodeURIComponent(from)}&scheduled_start=lt.${encodeURIComponent(to)}&order=scheduled_start.asc&limit=2000`),
         sb("jobs?select=*&or=(electrician_id.is.null,scheduled_start.is.null)&status=not.in.(completed,cancelled)&order=created_at.desc&limit=300"),
       ]);
-      return res.status(200).json({ electricians: electricians || [], jobs: jobs || [], waiting: waiting || [] });
+      return res.status(200).json({ electricians: (electricians || []).map((tech) => ({ ...tech, contractor_rates: ratesFor(tech.id) })), jobs: jobs || [], waiting: waiting || [] });
     }
 
     if (req.method !== "POST") {
