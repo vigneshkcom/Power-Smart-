@@ -7,6 +7,8 @@ const fontkit = require("@pdf-lib/fontkit");
 const { COMPANY, GST_PCT, RATES, dollars, cashLabel, settlementLabel } = require("./_po");
 
 const DIR = path.join(__dirname, "_cert-assets");
+// Buyer contact printed on the PDF only; PO email routing and private BCC are separate.
+const PO_CONTACT_EMAIL = "mani@powersmartco.com.au";
 const W = 595.28, H = 841.89, M = 42, R = W - M;
 const INK = rgb(0.043, 0.106, 0.122), BODY = rgb(0.255, 0.345, 0.365), MUTED = rgb(0.54, 0.63, 0.65);
 const TEAL = rgb(0.165, 0.553, 0.62), TEAL_DEEP = rgb(0.18, 0.518, 0.58), PALE = rgb(0.957, 0.976, 0.98), LINE = rgb(0.86, 0.91, 0.92), WHITE = rgb(1, 1, 1);
@@ -82,7 +84,7 @@ async function renderPoPdf(po) {
     text(name, x + 14, y - 32, { font: bold, size: 11, color: INK });
     rows.filter(Boolean).slice(0, 5).forEach((r, i) => text(fit(r, reg, 8.6, pw - 28), x + 14, y - 46 - i * 10.5, { size: 8.6 }));
   };
-  panel(M, "Buyer", COMPANY.name, [`ABN ${COMPANY.abn}`, ...COMPANY.address, `${COMPANY.phone}  |  ${COMPANY.email}`]);
+  panel(M, "Buyer", COMPANY.name, [`ABN ${COMPANY.abn}`, ...COMPANY.address, `${COMPANY.phone}  |  ${PO_CONTACT_EMAIL}`]);
   const e = po.electrician;
   panel(M + pw + 14, "Supplier (electrician)", e.name, [e.code ? `Electrician ID ${e.code}` : "", e.licence_no ? `Electrical licence ${e.licence_no}` : "", e.email, e.phone, "Registered for GST"]);
   y -= ph + 16;
@@ -177,7 +179,7 @@ async function renderPoPdf(po) {
     page = p;
     p.drawLine({ start: { x: M, y: 46 }, end: { x: R, y: 46 }, thickness: 0.6, color: LINE });
     text(`${COMPANY.name}  |  ABN ${COMPANY.abn}  |  ${COMPANY.address.join(", ")}`, M, 32, { size: 7.5, color: MUTED });
-    text(`${COMPANY.email}  |  ${COMPANY.phone}`, M, 21, { size: 7.5, color: MUTED });
+    text(`${PO_CONTACT_EMAIL}  |  ${COMPANY.phone}`, M, 21, { size: 7.5, color: MUTED });
     text(`${po.ref}  |  Page ${i + 1} of ${pages.length}`, R, 32, { size: 7.5, color: MUTED, align: "right" });
   });
   return doc.save();
