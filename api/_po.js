@@ -5,6 +5,11 @@
 
 // What the electrician is paid, ex GST. Alarms with no recorded type are paid as battery for now.
 const RATES = { callout: 3500, hardwired: 1300, battery: 1000, controller: 1000 };
+// Match Nigel Green by the permanent electrician ID, not his editable name or code.
+const NIGEL_ID = "421f2b67-a491-4a9f-a184-72ac4ace5905";
+function ratesFor(electricianId) {
+  return electricianId === NIGEL_ID ? { ...RATES, callout: 3000 } : { ...RATES };
+}
 const GST_PCT = 10;
 const TZ = "Australia/Brisbane";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -36,12 +41,12 @@ function weekEnding(to) {
 }
 const utcLabel = (d, o) => new Intl.DateTimeFormat("en-AU", { timeZone: "UTC", ...o }).format(d).replace(",", "");
 
-function calloutPay(r) {
-  return r.contractor_callout == null ? RATES.callout : Math.round(Number(r.contractor_callout) * 100);
+function calloutPay(r, rates) {
+  return r.contractor_callout == null ? rates.callout : Math.round(Number(r.contractor_callout) * 100);
 }
 
-function jobPay(r) {
-  return calloutPay(r) + (r.battery + r.untyped) * RATES.battery + r.hardwired * RATES.hardwired + r.controllers * RATES.controller;
+function jobPay(r, rates) {
+  return calloutPay(r, rates) + (r.battery + r.untyped) * rates.battery + r.hardwired * rates.hardwired + r.controllers * rates.controller;
 }
 
 // Extra lines typed by the office: [{ label, qty, price }] with price in dollars ex GST (negative for a deduction).
@@ -55,7 +60,7 @@ function cleanExtra(list) {
     if (!label && !(x && String(x.price || "").trim())) continue;   // blank row
     if (!label) throw bad("Describe each extra line");
     if (!Number.isFinite(qty) || qty === 0 || Math.abs(qty) > 1000) throw bad(`Check the quantity on "${label}"`);
-    if (!Number.isFinite(price) || Math.abs(price) > 100000) throw bad(`Check the price on "${label}"`);
+    if (x.price == null || !String(x.price).trim() || !Number.isFinite(price) || Math.abs(price) > 100000) throw bad(`Check the price on "${label}"`);
     const unit_cents = Math.round(price * 100);
     out.push({ label, qty, unit_cents, amount_cents: Math.round(qty * unit_cents), extra: true });
   }
@@ -65,18 +70,19 @@ function cleanExtra(list) {
 // rows: the electrician's completed jobs from reportData(). Warranty visits are paid like any job: call-out plus each alarm replaced.
 function buildPo({ tech, rows, from, to, extra, payDate, issued = new Date() }) {
   const jobs = rows;
+  const rates = ratesFor(tech.id);
   const sum = (k) => jobs.reduce((n, r) => n + (r[k] || 0), 0);
   const battery = sum("battery") + sum("untyped"), hardwired = sum("hardwired"), controllers = sum("controllers");
   const calloutCounts = new Map();
   for (const r of jobs) {
-    const rate = calloutPay(r);
+    const rate = calloutPay(r, rates);
     if (rate > 0) calloutCounts.set(rate, (calloutCounts.get(rate) || 0) + 1);
   }
   const lines = [
     ...Array.from(calloutCounts, ([unit_cents, qty]) => ({ label: "Call-out", qty, unit_cents })),
-    { label: "Battery smoke alarm installed", qty: battery, unit_cents: RATES.battery },
-    { label: "Hardwired smoke alarm installed", qty: hardwired, unit_cents: RATES.hardwired },
-    { label: "Remote controller installed", qty: controllers, unit_cents: RATES.controller },
+    { label: "Battery smoke alarm installed", qty: battery, unit_cents: rates.battery },
+    { label: "Hardwired smoke alarm installed", qty: hardwired, unit_cents: rates.hardwired },
+    { label: "Remote controller installed", qty: controllers, unit_cents: rates.controller },
   ].filter((l) => l.qty > 0).map((l) => ({ ...l, amount_cents: l.qty * l.unit_cents }));
   const all = lines.concat(cleanExtra(extra));
   const first = new Date(from), lastDay = new Date(Date.parse(to) - 60000), ending = weekEnding(to);
@@ -91,7 +97,7 @@ function buildPo({ tech, rows, from, to, extra, payDate, issued = new Date() }) 
     period: { from, to, label: `${shortDate(first)} to ${shortDate(lastDay)} ${brisbane(lastDay, { year: "numeric" })}` },
     issued: dayMonthYear(issued),
     pay_date: payDate, pay_date_label: payDate ? longDate(new Date(payDate + "T00:00:00+10:00")) : "",
-    lines: all, jobs: jobs.map((r) => ({ completed_at: r.completed_at, job_no: r.job_no, address: r.address, warranty: r.work_type === "warranty", battery: r.battery + r.untyped, hardwired: r.hardwired, controllers: r.controllers, amount_cents: jobPay(r) })),
+    rates, lines: all, jobs: jobs.map((r) => ({ completed_at: r.completed_at, job_no: r.job_no, address: r.address, warranty: r.work_type === "warranty", battery: r.battery + r.untyped, hardwired: r.hardwired, controllers: r.controllers, amount_cents: jobPay(r, rates) })),
     subtotal_cents: subtotal, gst_cents: gst, total_cents: subtotal + gst,
   };
 }
@@ -144,15 +150,15 @@ async function send(po, { to, intro, sendAs, agent }) {
   if (!po.lines.length) throw bad("There is nothing to pay for in this period. Add a line first.");
   const { html, text, subject } = renderPoEmail(po, String(intro || "").trim() || defaultIntro(po));
   const pdf = await require("./_po-pdf").renderPoPdf(po);
-  const cc = COMPANY.email;   // purchase orders copy Vignesh only, not support@
+  const bcc = COMPANY.email;   // private copy to Vignesh
   const sender = S.resolveSender(sendAs);
   const { Resend } = require("./_transactional-mail");
   const { data, error } = await new Resend(process.env.RESEND_API_KEY).emails.send({
-    from: S.fromHeader(sender.key), to, ...(cc !== to ? { cc } : {}), replyTo: COMPANY.email, subject, html, text,
+    from: S.fromHeader(sender.key), to, ...(bcc !== to ? { bcc } : {}), replyTo: S.SUPPORT_EMAIL, subject, html, text,
     attachments: [{ filename: pdfName(po), content: Buffer.from(pdf) }] });
   if (error) { const e = new Error(error.message || "Email provider rejected the request"); e.status = 502; throw e; }
   try { await require("./_maillog").logEmail({ kind: "email", sender: sender.key, agent, to_email: to, to_name: po.electrician.name, subject, body_html: html, body_text: text, provider_id: data && data.id }); } catch (_) { /* log is optional */ }
-  return { ok: true, to, cc: cc !== to ? cc : null, ref: po.ref, title: po.title };
+  return { ok: true, to, bcc: bcc !== to ? bcc : null, ref: po.ref, title: po.title };
 }
 
-module.exports = { RATES, GST_PCT, COMPANY, buildPo, cleanExtra, defaultIntro, renderPoEmail, pdfName, weekEnding, prepare, send, dollars };
+module.exports = { RATES, ratesFor, GST_PCT, COMPANY, buildPo, cleanExtra, defaultIntro, renderPoEmail, pdfName, weekEnding, prepare, send, dollars };
