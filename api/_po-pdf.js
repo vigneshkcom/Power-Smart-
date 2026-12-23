@@ -4,7 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { PDFDocument, StandardFonts, rgb } = require("pdf-lib");
 const fontkit = require("@pdf-lib/fontkit");
-const { COMPANY, GST_PCT, RATES, dollars } = require("./_po");
+const { COMPANY, GST_PCT, RATES, dollars, cashLabel, settlementLabel } = require("./_po");
 
 const DIR = path.join(__dirname, "_cert-assets");
 const W = 595.28, H = 841.89, M = 42, R = W - M;
@@ -90,7 +90,7 @@ async function renderPoPdf(po) {
   // ---- summary strip
   const sh = 46, cw = (R - M) / 3;
   page.drawRectangle({ x: M, y: y - sh, width: R - M, height: sh, color: INK });
-  [["Work period", po.period.label], ["Payment date", po.pay_date_label || "To be confirmed"], ["Total (inc GST)", dollars(po.total_cents)]].forEach(([k, v], i) => {
+  [["Work period", po.period.label], ["Payment date", po.pay_date_label || "To be confirmed"], [po.cash_deduction_cents ? (po.payable_cents < 0 ? "Cash balance owing" : "Net payable") : "Total (inc GST)", dollars(po.cash_deduction_cents ? Math.abs(po.payable_cents) : po.total_cents)]].forEach(([k, v], i) => {
     const x = M + i * cw + 14;
     label(k, x, y - 16, rgb(0.6, 0.82, 0.86));
     text(fit(v, i === 2 ? display : bold, i === 2 ? 15 : 9.5, cw - 24), x, y - (i === 2 ? 35 : 32), { font: i === 2 ? display : bold, size: i === 2 ? 15 : 9.5, color: WHITE });
@@ -120,17 +120,26 @@ async function renderPoPdf(po) {
   });
 
   // ---- totals
-  ensure(90);
+  ensure(125);
   y -= 12;
-  const tx = R - 230;
-  [["Subtotal (ex GST)", po.subtotal_cents], [`GST (${GST_PCT}%)`, po.gst_cents]].forEach(([k, v]) => {
-    text(k, tx + 10, y - 12, { color: BODY }); text(dollars(v), R - 10, y - 12, { color: INK, align: "right" }); y -= 19;
-  });
+  const tx = R - 310;
+  const sumLine = (k, v) => {
+    ensure(19);
+    text(fit(k, reg, 9.5, 208), tx + 10, y - 12, { color: BODY }); text(dollars(v), R - 10, y - 12, { color: INK, align: "right" }); y -= 19;
+  };
+  sumLine("Subtotal (ex GST)", po.subtotal_cents);
+  sumLine(`GST (${GST_PCT}%)`, po.gst_cents);
+  if (po.cash_deduction_cents) {
+    sumLine("Total (inc GST)", po.total_cents);
+    (po.cash_collections || []).forEach((r) => sumLine(cashLabel(r), -r.amount_cents));
+  }
+  ensure(55);
   page.drawRectangle({ x: tx, y: y - 30, width: R - tx, height: 30, color: INK });
-  text("Total (inc GST)", tx + 10, y - 19.5, { font: bold, size: 10, color: WHITE });
-  text(dollars(po.total_cents), R - 10, y - 20.5, { font: display, size: 13, color: WHITE, align: "right" });
-  text("Rates are ex GST. GST is added because the supplier is registered for GST.", M, y - 19, { size: 7.8, color: MUTED });
-  y -= 44;
+  text(po.cash_deduction_cents ? settlementLabel(po) : "Total (inc GST)", tx + 10, y - 19.5, { font: bold, size: 10, color: WHITE });
+  text(dollars(po.cash_deduction_cents ? Math.abs(po.payable_cents) : po.total_cents), R - 10, y - 20.5, { font: display, size: 13, color: WHITE, align: "right" });
+  y -= 39;
+  text(po.cash_deduction_cents ? "Cash collected is deducted after GST; the purchase order value is unchanged." : "Rates are ex GST. GST is added because the supplier is registered for GST.", M, y - 3, { size: 7.8, color: MUTED });
+  y -= 15;
 
   // ---- jobs included
   if (po.jobs.length) {
