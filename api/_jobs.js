@@ -262,6 +262,10 @@ async function reportData(from, to, techId) {
       notes: [require("./_inspection").LABELS[j.compliance_outcome] || "", j.inspection?.findings || "", j.inspection?.reason || "", j.tech_notes || ""].filter(Boolean).join(" | "),
     };
   });
+  // Itemised on-site cash collections for PO settlement (not customer booking fees).
+  const cash_collections = rows.filter((r) => r.paid_cash > 0 && r.electrician_id).map((r) => ({
+    electrician_id: r.electrician_id, job_no: r.job_no, amount_cents: Math.round(r.paid_cash * 100), prior: false,
+  }));
   const by = {};
   for (const r of rows) {
     const k = r.electrician_id || "none";
@@ -272,18 +276,19 @@ async function reportData(from, to, techId) {
   }
   // Cash taken before a job was reverted to assigned still belongs to the electrician who took it, whoever finishes the job.
   try {
-    const earlier = await sb(`jobs?prior_pay_method=eq.cash&prior_receipt=not.is.null&prior_paid_at=gte.${f}&prior_paid_at=lt.${t}${techId ? `&prior_paid_by=eq.${encodeURIComponent(techId)}` : ""}&select=id,prior_paid_cents,prior_paid_by,prior_pay_method,prior_receipt&limit=5000`);
+    const earlier = await sb(`jobs?prior_pay_method=eq.cash&prior_receipt=not.is.null&prior_paid_at=gte.${f}&prior_paid_at=lt.${t}${techId ? `&prior_paid_by=eq.${encodeURIComponent(techId)}` : ""}&select=id,job_no,prior_paid_cents,prior_paid_by,prior_pay_method,prior_receipt&limit=5000`);
     for (const j of earlier || []) {
       if (j.prior_pay_method !== "cash" || !j.prior_receipt || !(j.prior_paid_cents > 0)) continue;
       const tech = techById[j.prior_paid_by] || {}, k = j.prior_paid_by || "none";
       const s = by[k] || (by[k] = { electrician: tech.name || "Unassigned", electrician_code: tech.code || "", jobs: 0, battery: 0, hardwired: 0, untyped: 0, alarms: 0, controllers: 0, inspections: 0, invoice: 0, paid_card: 0, paid_cash: 0, paid_other: 0, to_collect: 0, contractor_callout: 0 });
       s.paid_cash += j.prior_paid_cents / 100;
+      if (j.prior_paid_by) cash_collections.push({ electrician_id: j.prior_paid_by, job_no: j.job_no, amount_cents: j.prior_paid_cents, prior: true });
     }
   } catch (_) { /* reassignment columns not set up yet */ }
   const summary = Object.values(by).sort((a, b) => a.electrician.localeCompare(b.electrician));
   const totals = summary.reduce((acc, s) => { for (const k of Object.keys(acc)) acc[k] += s[k]; return acc; },
     { jobs: 0, battery: 0, hardwired: 0, untyped: 0, alarms: 0, controllers: 0, inspections: 0, invoice: 0, paid_card: 0, paid_cash: 0, paid_other: 0, to_collect: 0, contractor_callout: 0 });
-  return { from, to, rows, summary, totals };
+  return { from, to, rows, summary, totals, cash_collections };
 }
 
 function xText(v) { const s = String(v == null ? "" : v); return /^[=+\-@]/.test(s) ? `'${s}` : s; }   // no spreadsheet formulas from data
