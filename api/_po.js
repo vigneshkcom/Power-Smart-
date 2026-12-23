@@ -104,7 +104,8 @@ function buildPo({ tech, rows, from, to, extra, payDate, issued = new Date() }) 
 
 function defaultIntro(po) {
   return `Hi ${po.electrician.first_name},\n\nPlease find attached your purchase order for the week ending ${po.week_ending_label}: ${dollars(po.total_cents)} including GST.` +
-    (po.pay_date_label ? `\n\nThis will be paid on ${po.pay_date_label}.` : "");
+    (po.pay_date_label ? `\n\nThis will be paid on ${po.pay_date_label}.` : "") +
+    `\n\nPlease send your invoice to support@powersmartco.com.au.`;
 }
 
 function renderPoEmail(po, intro) {
