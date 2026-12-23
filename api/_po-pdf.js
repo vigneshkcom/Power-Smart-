@@ -159,7 +159,7 @@ async function renderPoPdf(po) {
       page.drawLine({ start: { x: M, y }, end: { x: R, y }, thickness: 0.4, color: LINE });
     });
     y -= 8;
-    text(`Job amounts include the applicable call-out (normally ${dollars(RATES.callout)}). Amounts exclude GST.`, M, y - 6, { size: 7.8, color: MUTED });
+    text(`Job amounts include the applicable call-out (normally ${dollars((po.rates || RATES).callout)}). Amounts exclude GST.`, M, y - 6, { size: 7.8, color: MUTED });
   }
 
   // ---- footer on every page
