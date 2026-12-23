@@ -624,7 +624,8 @@
         <button class="btn btn-ghost" id="po-add" style="margin-top:.5rem">+ Add fee or deduction</button>
         <div class="po-sum"><span>Subtotal (ex GST)</span><span id="po-sub">$0.00</span></div>
         <div class="po-sum"><span>GST (10%)</span><span id="po-gst">$0.00</span></div>
-        <div class="po-total"><span>Total (inc GST)</span><span id="po-total">$0.00</span></div>
+        <div id="po-cash" hidden></div>
+        <div class="po-total"><span id="po-total-label">Total (inc GST)</span><span id="po-total">$0.00</span></div>
       </div>
       <div class="modal-foot"><span class="hint" id="po-hint">Sent from support@powersmartco.com.au, BCC to vignesh@powersmartco.com.au.</span><span class="spacer"></span>
         <button class="btn btn-ghost" id="po-cancel">Cancel</button><button class="btn btn-ghost" id="po-pdf">Preview PDF</button><button class="btn btn-primary" id="po-send">Send purchase order</button></div>
@@ -1913,7 +1914,12 @@
         (auto.length ? auto.map(function(l){ return '<tr><td>' + esc(l.label) + '</td><td class="n">' + l.qty + '</td><td class="n">' + rpMoney(l.unit_cents / 100) + '</td><td class="n">' + rpMoney(l.amount_cents / 100) + '</td></tr>'; }).join("")
           : '<tr><td class="empty" colspan="4">No completed jobs for this electrician in this period.</td></tr>') + '</tbody>';
       $("po-sub").textContent = rpMoney(p.subtotal_cents / 100); $("po-gst").textContent = rpMoney(p.gst_cents / 100);
-      $("po-total").textContent = rpMoney(p.total_cents / 100);
+      var hasCash = p.cash_deduction_cents > 0, payable = p.payable_cents == null ? p.total_cents : p.payable_cents;
+      $("po-cash").hidden = !hasCash;
+      $("po-cash").innerHTML = hasCash ? '<div class="po-sum"><span>Total (inc GST)</span><span>' + rpMoney(p.total_cents / 100) + '</span></div>' +
+        (p.cash_collections || []).map(function(r){ return '<div class="po-sum"><span>Less cash collected - J' + esc(r.job_no) + (r.prior ? ' (before reassignment)' : '') + '</span><span>-' + rpMoney(r.amount_cents / 100) + '</span></div>'; }).join("") : "";
+      $("po-total-label").textContent = hasCash ? (payable < 0 ? "Cash balance owing to Power Smart" : "Net payable to electrician") : "Total (inc GST)";
+      $("po-total").textContent = rpMoney((hasCash ? Math.abs(payable) : p.total_cents) / 100);
       po.ok = p.lines.length > 0;
       $("po-send").disabled = !po.ok; $("po-pdf").disabled = !po.ok;
       $("po-hint").textContent = "Sent from support@powersmartco.com.au, BCC to vignesh@powersmartco.com.au.";
