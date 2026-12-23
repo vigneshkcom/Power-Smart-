@@ -68,7 +68,7 @@ function cleanExtra(list) {
 }
 
 // rows: the electrician's completed jobs from reportData(). Warranty visits are paid like any job: call-out plus each alarm replaced.
-function buildPo({ tech, rows, from, to, extra, payDate, issued = new Date() }) {
+function buildPo({ tech, rows, from, to, extra, payDate, cashCollections, issued = new Date() }) {
   const jobs = rows;
   const rates = ratesFor(tech.id);
   const sum = (k) => jobs.reduce((n, r) => n + (r[k] || 0), 0);
@@ -89,6 +89,13 @@ function buildPo({ tech, rows, from, to, extra, payDate, issued = new Date() }) 
   const firstName = titleCase(String(tech.name || "").trim().split(/\s+/)[0] || "Electrician");
   const endLabel = utcLabel(ending, { day: "numeric", month: "short", year: "numeric" });
   const subtotal = all.reduce((n, l) => n + l.amount_cents, 0), gst = Math.round(subtotal * GST_PCT / 100);
+  // Cash is money received from the customer on the company's behalf, not a reduction in the contractor's service fee.
+  // Settle the exact cash amount after the service subtotal and GST have been calculated.
+  const cash = (cashCollections || jobs.filter((r) => r.paid_cash > 0).map((r) => ({ electrician_id: r.electrician_id, job_no: r.job_no, amount_cents: Math.round(r.paid_cash * 100), prior: false })))
+    .filter((r) => (!r.electrician_id || r.electrician_id === tech.id) && Number.isSafeInteger(r.amount_cents) && r.amount_cents > 0)
+    .map((r) => ({ job_no: r.job_no, amount_cents: r.amount_cents, prior: !!r.prior }));
+  const cashDeduction = cash.reduce((n, r) => n + r.amount_cents, 0);
+  const total = subtotal + gst, payable = total - cashDeduction;
   return {
     ref: `PO-${String(tech.code || "ELEC").replace(/[^A-Za-z0-9]/g, "")}-${ending.toISOString().slice(0, 10).replace(/-/g, "")}`,
     title: `${firstName} PO Week ending ${endLabel}`,
@@ -98,13 +105,18 @@ function buildPo({ tech, rows, from, to, extra, payDate, issued = new Date() }) 
     issued: dayMonthYear(issued),
     pay_date: payDate, pay_date_label: payDate ? longDate(new Date(payDate + "T00:00:00+10:00")) : "",
     rates, lines: all, jobs: jobs.map((r) => ({ completed_at: r.completed_at, job_no: r.job_no, address: r.address, warranty: r.work_type === "warranty", battery: r.battery + r.untyped, hardwired: r.hardwired, controllers: r.controllers, amount_cents: jobPay(r, rates) })),
-    subtotal_cents: subtotal, gst_cents: gst, total_cents: subtotal + gst,
+    subtotal_cents: subtotal, gst_cents: gst, total_cents: total,
+    cash_collections: cash, cash_deduction_cents: cashDeduction, payable_cents: payable,
   };
 }
 
+function cashLabel(r) { return `Less cash collected - J${r.job_no}${r.prior ? " (before reassignment)" : ""}`; }
+function settlementLabel(po) { return po.payable_cents < 0 ? "Cash balance owing to Power Smart" : "Net payable to electrician"; }
 function defaultIntro(po) {
+  const payable = po.payable_cents ?? po.total_cents;
   return `Hi ${po.electrician.first_name},\n\nPlease find attached your purchase order for the week ending ${po.week_ending_label}: ${dollars(po.total_cents)} including GST.` +
-    (po.pay_date_label ? `\n\nThis will be paid on ${po.pay_date_label}.` : "") +
+    (po.cash_deduction_cents ? `\n\nCash collected on site: ${dollars(po.cash_deduction_cents)}. ${settlementLabel(po)}: ${dollars(Math.abs(payable))}.` : "") +
+    (po.pay_date_label && payable > 0 ? `\n\n${po.cash_deduction_cents ? "The remaining balance" : "This"} will be paid on ${po.pay_date_label}.` : "") +
     `\n\nPlease send your invoice to support@powersmartco.com.au.`;
 }
 
@@ -119,13 +131,14 @@ ${para}
 <table cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;font-size:13px;margin:6px 0 14px;">
 ${head([["Item"], ["Qty", "right"], ["Rate ex GST", "right"], ["Amount ex GST", "right"]])}
 ${po.lines.map((l) => `<tr><td style="${cell}">${esc(l.label)}</td><td align="right" style="${cell}">${l.qty}</td><td align="right" style="${cell}">${dollars(l.unit_cents)}</td><td align="right" style="${cell}">${dollars(l.amount_cents)}</td></tr>`).join("")}
-${sumRow("Subtotal (ex GST)", dollars(po.subtotal_cents))}${sumRow(`GST (${GST_PCT}%)`, dollars(po.gst_cents))}${sumRow("Total (inc GST)", dollars(po.total_cents), true)}
+${sumRow("Subtotal (ex GST)", dollars(po.subtotal_cents))}${sumRow(`GST (${GST_PCT}%)`, dollars(po.gst_cents))}${sumRow("Total (inc GST)", dollars(po.total_cents), !po.cash_deduction_cents)}
+${(po.cash_collections || []).map((r) => sumRow(esc(cashLabel(r)), dollars(-r.amount_cents))).join("")}${po.cash_deduction_cents ? sumRow(settlementLabel(po), dollars(Math.abs(po.payable_cents)), true) : ""}
 </table>
 <p style="font-size:12px;color:#8AA0A5;margin-top:12px;">Please see the attached PDF for a job-by-job breakdown. If anything doesn&#39;t look right, just reply to this email.</p>
 <p style="margin:18px 0 0;color:#0B1B1F;">Regards,<br><strong>Anirudh Ahlawat</strong><br>Power Smart Pty Ltd</p></div>`;
   const text = `${intro}\n\n` +
     po.lines.map((l) => `${l.label}: ${l.qty} x ${dollars(l.unit_cents)} = ${dollars(l.amount_cents)}`).join("\n") +
-    `\n\nSubtotal (ex GST): ${dollars(po.subtotal_cents)}\nGST (${GST_PCT}%): ${dollars(po.gst_cents)}\nTotal (inc GST): ${dollars(po.total_cents)}\n\nPlease see the attached PDF for a job-by-job breakdown. If anything doesn't look right, just reply to this email.\n\nRegards,\nAnirudh Ahlawat\nPower Smart Pty Ltd`;
+    `\n\nSubtotal (ex GST): ${dollars(po.subtotal_cents)}\nGST (${GST_PCT}%): ${dollars(po.gst_cents)}\nTotal (inc GST): ${dollars(po.total_cents)}${po.cash_deduction_cents ? "\n" + (po.cash_collections || []).map((r) => `${cashLabel(r)}: ${dollars(-r.amount_cents)}`).join("\n") + `\n${settlementLabel(po)}: ${dollars(Math.abs(po.payable_cents))}` : ""}\n\nPlease see the attached PDF for a job-by-job breakdown. If anything doesn't look right, just reply to this email.\n\nRegards,\nAnirudh Ahlawat\nPower Smart Pty Ltd`;
   return { html, text, subject: po.title };
 }
 
@@ -141,7 +154,7 @@ async function prepare(b, { sb, reportData, clean, isoOrNull }) {
   const tech = (await sb(`electricians?id=eq.${encodeURIComponent(id)}&select=*&limit=1`))?.[0];
   if (!tech) throw bad("Electrician not found");
   const data = await reportData(from, to, id);
-  return buildPo({ tech, rows: data.rows.filter((r) => r.electrician_id === id), from, to, extra: b.extra, payDate });
+  return buildPo({ tech, rows: data.rows.filter((r) => r.electrician_id === id), from, to, extra: b.extra, payDate, cashCollections: data.cash_collections?.filter((r) => r.electrician_id === id) });
 }
 
 async function send(po, { to, intro, sendAs, agent }) {
@@ -162,4 +175,4 @@ async function send(po, { to, intro, sendAs, agent }) {
   return { ok: true, to, bcc: bcc !== to ? bcc : null, ref: po.ref, title: po.title };
 }
 
-module.exports = { RATES, ratesFor, GST_PCT, COMPANY, buildPo, cleanExtra, defaultIntro, renderPoEmail, pdfName, weekEnding, prepare, send, dollars };
+module.exports = { RATES, ratesFor, GST_PCT, COMPANY, buildPo, cleanExtra, defaultIntro, renderPoEmail, pdfName, weekEnding, prepare, send, dollars, cashLabel, settlementLabel };
