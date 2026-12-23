@@ -178,6 +178,7 @@ async function latestQuote(leadId, email, ref, { required = false } = {}) {
       service: /compliance inspection/i.test(text) ? "inspection" : "install",
       alarm_qty: quantityFromText(text, /smoke alarms[^\n]*\((\d+)\s*x\s*\$/i),
       controller_qty: quantityFromText(text, /remote controller[^\n]*\((\d+)\s*x\s*\$/i),
+      alarm_unit_cents: Math.round(Number((text.match(/smoke alarms[^\n]*\(\d+\s*x\s*\$([\d.]+)\)/i) || [])[1] || 0) * 100) || null,
       sent_at: q.created_at,
     };
   } catch (error) {

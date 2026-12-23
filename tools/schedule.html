@@ -935,9 +935,10 @@
 
   /* ---------- earnings ---------- */
   // earnings:start
-  // Prices customers pay come from the invoice lines (api/_quote.js: alarm $79, controller $35, inspection $120, GST included).
+  // Prices customers pay come from the invoice lines (api/_quote.js: alarm $85 ($79 for earlier customers), controller $35, inspection $120, GST included).
   // Electrician pay and Stripe's cut are ex-GST contractor / processor costs. All amounts are cents.
-  var SELL = { alarm:7900, inspection:12000 };
+  var SELL = { alarm:8500, alarmEarlier:7900, inspection:12000 };
+  var ALARM_CUTOVER_UTC = Date.parse('2026-12-23T14:00:00Z');
   var PAY = { callout:3500, hardwired:1300, battery:1000, controller:1000 };
   var STRIPE = { pct:1.65, fixed:30 };   // Australian domestic card rate, one payment per job
   var GST_PCT = 10;
@@ -962,7 +963,7 @@
     } else {
       estimated = true;   // not invoiced yet: price what was booked
       if (j.work_type === "inspection") sales = SELL.inspection;
-      else { n.untyped = Number(j.alarms) || 0; sales = n.untyped * SELL.alarm; }
+      else { n.untyped = Number(j.alarms) || 0; sales = n.untyped * (Date.parse(j.created_at) >= ALARM_CUTOVER_UTC ? SELL.alarm : SELL.alarmEarlier); }
     }
     if (n.untyped) estimated = true;   // alarm type not recorded: treat as battery for now
     var callout = j.contractor_callout_override_cents == null ? PAY.callout : Number(j.contractor_callout_override_cents);

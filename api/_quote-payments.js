@@ -19,6 +19,8 @@ function quoteOptions(quote) {
   // $50 links issued before the pricing correction had no model marker and
   // promised an included deposit. Keep those exact totals and payment terms.
   options.calloutIncluded = calloutFee === 50 && url.searchParams.get('model') !== 'additional';
+  // Links without a price parameter were issued at the earlier alarm rate.
+  options.alarmPrice = url.searchParams.has('price') ? Number(url.searchParams.get('price')) : Q.PRICE_ALARM;
   const calculation = Q.buildQuote(options);
   if (Math.round(calculation.total * 100) !== Math.round(Number(quote.quote_total) * 100)) throw new Error('The saved quote total could not be verified. Please contact PowerSmart.');
   return { ...options, calculation };

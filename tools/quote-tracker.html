@@ -189,9 +189,10 @@
       panel.classList.add("show");button.textContent="Hide current quote";panel.scrollIntoView({behavior:"smooth",block:"start"});
     }).catch(function(e){alert(e.message);button.textContent="View current quote";}).finally(function(){button.disabled=false;});
   }
-  var ALARM_PRICE=79,CTRL_PRICE=35;
-  function subtotalOf(a,c){return a*ALARM_PRICE+c*CTRL_PRICE;}
-  function capOf(q,a,c){return Math.max(0,subtotalOf(a,c)-(q.callout_included?50:0));}
+  var CTRL_PRICE=35;
+  function alarmPriceOf(q){return q.alarm_price||79;}
+  function subtotalOf(q,a,c){return a*alarmPriceOf(q)+c*CTRL_PRICE;}
+  function capOf(q,a,c){return Math.max(0,subtotalOf(q,a,c)-(q.callout_included?50:0));}
   function discountCap(q){return capOf(q,q.alarm_qty,q.controller_qty);}
   function discountBlocker(q){
     if(q.email_status==="failed")return "This quote was never delivered, so it cannot be revised.";
@@ -204,7 +205,7 @@
     if(panel.classList.contains("show")){panel.classList.remove("show");return;}
     var blocked=discountBlocker(q);input.value=q.discount||"";al.value=q.alarm_qty;ct.value=q.controller_qty;input.disabled=al.disabled=ct.disabled=send.disabled=Boolean(blocked);
     note.className="note"+(blocked?" err":"");
-    note.textContent=blocked||"Change the number of alarms or controllers and/or the discount ($"+ALARM_PRICE+" per alarm, $"+CTRL_PRICE+" per controller). The electrician call-out fee is unchanged. This quote is updated in place (same quote number and link, no duplicate) and re-sent to the customer by email and SMS.";
+    note.textContent=blocked||"Change the number of alarms or controllers and/or the discount ($"+alarmPriceOf(q)+" per alarm, $"+CTRL_PRICE+" per controller). The electrician call-out fee is unchanged. This quote is updated in place (same quote number and link, no duplicate) and re-sent to the customer by email and SMS.";
     panel.classList.add("show");al.focus();
   }
   function sendDiscount(){

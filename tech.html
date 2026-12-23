@@ -1582,7 +1582,7 @@
     cur.items = items.map(function(i){
       var p = cur.catalogue.find(function(c){ return c.code === i.code; });
       var isA = cur.alarm_codes.indexOf(i.code) >= 0;
-      var unit = isA ? ALARM_CENTS : p ? p.cents : Math.round(Number(i.price || i.unit_cents / 100) * 100);
+      var unit = p ? p.cents : isA ? ALARM_CENTS : Math.round(Number(i.price || i.unit_cents / 100) * 100);
       var label = p ? p.label : (isA ? (i.label || ALARM_LABEL[i.code]) : i.label);
       return Object.assign({}, i, { label: label, unit_cents: unit, amount_cents: unit * i.qty });
     });

@@ -160,7 +160,7 @@
                 <h4 class="text-[10px] font-bold text-gray-400 mb-1 uppercase">STEP 3: PRESENTING THE QUOTE</h4>
                 <div class="space-y-2 text-sm italic text-gray-700 font-medium leading-relaxed">
                     <p>"Based on your information you have provided, you will need <span id="script-qty" class="font-bold">0</span> smoke alarms, and the electrician will confirm exactly how many you need and where in each room they are to be located, to make your house compliant."</p>
-                    <p>"The cost is $79 per smoke alarm, plus a $50 electrician call-out fee payable upfront. The alarm balance is payable on installation day."</p>
+                    <p>"The cost is $<span class="alarm-price">85</span> per smoke alarm, plus a $50 electrician call-out fee payable upfront. The alarm balance is payable on installation day."</p>
                 </div>
             </div>
 
@@ -189,7 +189,7 @@
                 <h4 class="text-center font-bold text-[10px] tracking-widest mb-3 opacity-70 uppercase">PRICING SUMMARY</h4>
                 <div class="space-y-2 text-xs">
                     <div class="flex justify-between border-b border-gray-800 pb-1.5">
-                        <span>Alarms (<span id="res_alarmQty">0</span> x $79.00):</span>
+                        <span>Alarms (<span id="res_alarmQty">0</span> x $<span class="alarm-price">85</span>.00):</span>
                         <span id="res_alarmTotal" class="font-bold">$0.00</span>
                     </div>
                     <div id="summary-controller-row" class="hidden flex justify-between border-b border-gray-800 pb-1.5">
@@ -362,6 +362,31 @@
 
 <script>
 let serviceMode = 'install';
+// Leads up to midnight 23 December 2026 (Brisbane) keep $79 per alarm. Mirrors api/_callout-fee.js.
+const datedAlarmPrice = () => Date.now() < Date.parse('2026-12-23T14:00:00Z') ? 79 : 85;
+let alarmPrice = datedAlarmPrice();
+
+// An existing customer keeps their rate: check it against the email entered.
+async function refreshAlarmPrice() {
+    const email = document.getElementById('custEmail').value.trim();
+    let staffKey = '';
+    try { staffKey = localStorage.getItem('powersmart_portal_key') || ''; } catch (e) {}
+    let price = datedAlarmPrice();
+    if (email && staffKey) {
+        try {
+            const res = await fetch('/api/send-quote', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-portal-key': staffKey }, body: JSON.stringify({ priceLookup: true, customerEmail: email }) });
+            const data = await res.json();
+            if (res.ok && data.alarmPrice) price = data.alarmPrice;
+        } catch (e) { /* keep the dated price; the server prices the sent quote */ }
+    }
+    if (email !== document.getElementById('custEmail').value.trim()) return;
+    alarmPrice = price;
+    calculate();
+}
+document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('custEmail').addEventListener('change', refreshAlarmPrice);
+    calculate();
+});
 let customerName = "";
 let agentName = "";
 const formatter = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
@@ -451,7 +476,8 @@ function calculate() {
         alarmCount += (storeys - 1); 
     }
 
-    const PRICE_ALARM = 79;
+    const PRICE_ALARM = alarmPrice;
+    document.querySelectorAll('.alarm-price').forEach(el => { el.innerText = PRICE_ALARM; });
     const PRICE_CTRL = 35;
     const FEE_UPFRONT = serviceMode === 'install' ? 50 : 120;
 
@@ -502,7 +528,7 @@ function copySMS() {
     
     let breakdown = "";
     if (serviceMode === 'install') {
-        breakdown = `\n\nLine Item Breakdown:\n- Anka Smoke Alarms (${qty} x $79.00): ${alarmTotal}`;
+        breakdown = `\n\nLine Item Breakdown:\n- Anka Smoke Alarms (${qty} x $${alarmPrice}.00): ${alarmTotal}`;
         if (hasControllers) {
             breakdown += `\n- Controllers (${controllerQty} x $35.00): ${controllerTotal}`;
         }
@@ -550,7 +576,7 @@ function buildPlainTextQuote() {
 
     let breakdown = "";
     if (serviceMode === 'install') {
-        breakdown = `\n\nLine Item Breakdown:\n- Anka Smoke Alarms (${qty} x $79.00): ${alarmTotal}`;
+        breakdown = `\n\nLine Item Breakdown:\n- Anka Smoke Alarms (${qty} x $${alarmPrice}.00): ${alarmTotal}`;
         if (controllerQty > 0) {
             breakdown += `\n- Controllers (${controllerQty} x $35.00): ${controllerTotal}`;
         }
@@ -606,7 +632,7 @@ async function sendEmail() {
         const data = await res.json().catch(() => ({}));
 
         if (res.ok) {
-            alert(`Quote emailed to ${toEmail}.\n${data.sms && data.sms.status === 'submitted' ? (data.sms.warning || 'Quote SMS submitted to the customer.') : 'SMS issue: ' + (data.sms && data.sms.error || 'SMS was not sent.')}`);
+            alert(`Quote emailed to ${toEmail}. Total ${formatter.format(data.total)}.\n${data.sms && data.sms.status === 'submitted' ? (data.sms.warning || 'Quote SMS submitted to the customer.') : 'SMS issue: ' + (data.sms && data.sms.error || 'SMS was not sent.')}`);
         } else {
             alert(`Couldn't send automatically: ${data.error || 'server error'}.\n\nOpening your email app as a backup.`);
             window.location.href = `mailto:${toEmail}?subject=${encodeURIComponent('Your Smoke Alarm Quote - Power Smart Co')}&body=${encodeURIComponent(buildPlainTextQuote())}`;
@@ -678,7 +704,7 @@ function generatePDF() {
     let rows = '';
     if (serviceMode === 'install') {
         if (alarmQty > 0) {
-            rows += `<tr><td class="py-2 border-b">Anka Smoke Alarms - Photoelectric, Interconnected</td><td class="text-center border-b">${alarmQty}</td><td class="text-right border-b">$79.00</td><td class="text-right border-b">${formatter.format(alarmQty * 79)}</td></tr>`;
+            rows += `<tr><td class="py-2 border-b">Anka Smoke Alarms - Photoelectric, Interconnected</td><td class="text-center border-b">${alarmQty}</td><td class="text-right border-b">$${alarmPrice}.00</td><td class="text-right border-b">${formatter.format(alarmQty * alarmPrice)}</td></tr>`;
         }
         if (ctrlQty > 0) {
             rows += `<tr><td class="py-2 border-b">Smoke Alarm Controller</td><td class="text-center border-b">${ctrlQty}</td><td class="text-right border-b">$35.00</td><td class="text-right border-b">${formatter.format(ctrlQty * 35)}</td></tr>`;

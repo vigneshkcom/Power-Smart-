@@ -823,6 +823,11 @@
   function calloutFeeForLead(lead){
     return lead && Date.parse(lead.created_at) >= FEE_CUTOVER_UTC ? 50 : 35;
   }
+  // Leads up to midnight 23 December 2026 (Brisbane) keep $79 per alarm. Mirrors api/_callout-fee.js.
+  var ALARM_CUTOVER_UTC = Date.parse('2026-12-23T14:00:00Z');
+  function alarmPriceForLead(lead){
+    return (lead ? Date.parse(lead.created_at) : Date.now()) < ALARM_CUTOVER_UTC ? 79 : 85;
+  }
 
   function renderBoard(){
     var board = $("board");
@@ -1536,7 +1541,7 @@
   /* ---------- quote composer ---------- */
   // Mirrors /tools (calculate()). The server re-prices from these quantities, so this
   // is only the live preview. Keep PRICE_* in step with api/_quote.js.
-  var PRICE_ALARM = 79, PRICE_CTRL = 35, FEE_INSPECT = 120;
+  var PRICE_CTRL = 35, FEE_INSPECT = 120;
   var quoteLeadId = null, quoteMode = "install";
 
   function quoteCalc(){
@@ -1553,7 +1558,8 @@
 
   function renderQuoteSummary(){
     var box = $("q-sum");
-    var calloutFee = calloutFeeForLead(leads.find(function(l){return l.id === quoteLeadId;}));
+    var quoteLead = leads.find(function(l){return l.id === quoteLeadId;});
+    var calloutFee = calloutFeeForLead(quoteLead), PRICE_ALARM = alarmPriceForLead(quoteLead);
     $("q-allbed-wrap").style.display = (parseInt($("q-lvl").value, 10) || 1) > 1 ? "" : "none";
     var wantCtrl = document.querySelector('input[name="q-ctrl"]:checked').value === "yes";
     $("q-ctrlqty-wrap").style.display = wantCtrl ? "" : "none";

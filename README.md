@@ -68,6 +68,12 @@ See `assets/README.md` for how to upload media and get its public URL.
    pay**, which calls `/api/accept-quote` (emails the team that they accepted)
    and forwards them to the **Stripe** booking-fee payment.
 
+## Smoke alarm pricing
+
+$85 per alarm plus a $50 electrician call-out fee. Leads that came in up to midnight
+23 December 2026 (Brisbane) keep $79 per alarm (`api/_callout-fee.js`), and quotes
+already sent keep the price in their saved accept link.
+
 ## Sending quotes via Resend
 
 The tools portal's **Email Quote to Customer** button POSTs quantities to

@@ -53,7 +53,7 @@ const archived = [];   // jobs the electrician app asked to archive the Alarm Ca
 function vmLoad(file, mocks) {
   const module = { exports: {} };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../api', file), 'utf8'), {
-    module, require: (k) => (k in mocks ? mocks[k] : k === './_inspection' ? vmLoad('_inspection.js', mocks) : k === './_payment-summary' ? vmLoad('_payment-summary.js', mocks) : k === './_warranty' ? require('../api/_warranty') : k === './_care-notice' ? { archiveForJob: async (j) => { archived.push(j); return { status: 'skipped' }; } } : require(k)), console: { error() {} }, URL, URLSearchParams, Buffer, setTimeout, process: { env: {} },
+    module, require: (k) => (k in mocks ? mocks[k] : k === './_inspection' ? vmLoad('_inspection.js', mocks) : k === './_payment-summary' ? vmLoad('_payment-summary.js', mocks) : k === './_warranty' ? require('../api/_warranty') : k === './_callout-fee' ? require('../api/_callout-fee') : k === './_care-notice' ? { archiveForJob: async (j) => { archived.push(j); return { status: 'skipped' }; } } : require(k)), console: { error() {} }, URL, URLSearchParams, Buffer, setTimeout, process: { env: {} },
   }, { filename: file });
   return module.exports;
 }
@@ -733,4 +733,14 @@ test('controller popup is advisory and appears only for an exact zero-controller
   context.warnController({ job: { ...job, id: 'j3', status: 'completed' }, quote });
   assert.equal(opened, 1);
   assert.equal(context.controllerTag({ ...job, controller_qty: 0 }), '');
+});
+
+test('a lead from 24 December is invoiced $85 per alarm; the quoted price wins for earlier quotes', async () => {
+  const t = setup();
+  t.db.tables.leads[0].created_at = '2026-12-24T01:00:00+10:00';
+  const items = [{ code: 'alarm_battery', qty: 2 }], alarm_units = [{ location: 'Hallway', type: 'battery' }, { location: 'Bedroom', type: 'battery' }];
+  Object.assign(t.job('j1'), { quote_ref: null });
+  assert.equal((await t.call({ action: 'save', id: 'j1', items, alarm_units })).data.totals.total, 2 * 8500);
+  Object.assign(t.job('j1'), { quote_ref: 'Q7012' });
+  assert.equal((await t.call({ action: 'save', id: 'j1', items, alarm_units })).data.totals.total, 2 * 7900);
 });

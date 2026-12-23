@@ -140,6 +140,14 @@ module.exports = async (req, res) => {
   const { serviceMode, alarmQty, controllerQty, discount } = Q.normalise(fromPipeline ? b : { ...b, discount: 0 });
   const reviseId = fromPipeline && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(String(b.reviseQuoteId || "")) ? String(b.reviseQuoteId) : "";
 
+  // Lets the /tools price preview match what this customer will actually be quoted.
+  if (fromPipeline && b.priceLookup) {
+    try {
+      const lead = isValidEmail(customerEmail) && SB.configured() ? (await SB.sb(`leads?email=eq.${encodeURIComponent(customerEmail.toLowerCase())}&select=id,created_at&order=updated_at.desc&limit=1`))?.[0] : null;
+      return res.status(200).json({ alarmPrice: Fee.alarmCentsForLead(lead) / 100 });
+    } catch (error) { return res.status(500).json({ error: error.message }); }
+  }
+
   // Resend: staff re-send the SAME quote (same ref, total and online link) by email + SMS. Nothing about the quote changes.
   if (fromPipeline && b.resendLeadId) return resendQuote(req, res, String(b.resendLeadId), agentName, apiKey);
 
@@ -175,17 +183,20 @@ module.exports = async (req, res) => {
 
   let calloutFee = Fee.CURRENT_CENTS / 100;
   let calloutIncluded = false;
+  let alarmPrice = Q.PRICE_ALARM;
   try {
     if (existing) {
       const saved = QP.quoteOptions(existing);
       calloutFee = saved.calloutFee;
       calloutIncluded = saved.calloutIncluded;
+      alarmPrice = saved.alarmPrice;
     } else {
       const byId = hintLeadId ? (await SB.sb(`leads?id=eq.${encodeURIComponent(hintLeadId)}&select=id,created_at&limit=1`))?.[0] : null;
       const byEmail = byId || !customerEmail ? null : (await SB.sb(`leads?email=eq.${encodeURIComponent(customerEmail.toLowerCase())}&select=id,created_at&order=updated_at.desc&limit=1`))?.[0];
       if (byId || byEmail) calloutFee = Fee.centsForLead(byId || byEmail) / 100;
+      alarmPrice = Fee.alarmCentsForLead(byId || byEmail) / 100;
     }
-  } catch (error) { return res.status(500).json({ error: `Could not verify the customer's call-out fee: ${error.message}` }); }
+  } catch (error) { return res.status(500).json({ error: `Could not verify the customer's pricing: ${error.message}` }); }
 
   // Show the property address on the quote when the lead has one saved.
   let address = "";
@@ -197,7 +208,7 @@ module.exports = async (req, res) => {
   }
 
   const rendered = Q.renderQuoteEmail({
-    address, customerName, agentName, customerEmail, serviceMode, alarmQty, controllerQty, discount, calloutFee, calloutIncluded, revised: Boolean(existing),
+    address, customerName, agentName, customerEmail, serviceMode, alarmQty, controllerQty, discount, calloutFee, calloutIncluded, alarmPrice, revised: Boolean(existing),
     ref, issueDate: Q.fmtDate(now), validUntil: Q.fmtDate(validUntilDate),
   });
 

@@ -19,6 +19,7 @@ const { PRICE_ALARM, PRICE_CTRL, FEE_INSPECT } = require("./_quote");
 const J = require("./_jobs");
 const W = require("./_warranty");
 const I = require("./_inspection");
+const Fee = require("./_callout-fee");
 
 const PORTAL = "https://portal.powersmartco.com.au";
 
@@ -70,7 +71,7 @@ function requireControllerPhotos(items) {
 
 // Items from the app → priced invoice lines (quantity 0 lines are dropped).
 // Older saves used one "alarm" line + a job-level alarm_type; those map onto the typed lines.
-function priceItems(raw, legacyType) {
+function priceItems(raw, legacyType, alarmCents = PRICE_ALARM * 100) {
   if (!Array.isArray(raw)) throw fail(400, "Invalid invoice items");
   if (raw.length > 20) throw fail(400, "Too many invoice items");
   const items = [];
@@ -85,7 +86,7 @@ function priceItems(raw, legacyType) {
     } else {
       const code = it.code === "alarm" ? (legacyType === "hardwired" ? "alarm_hardwired" : "alarm_battery") : it.code;
       if (!Object.hasOwn(CATALOGUE, code)) throw fail(400, "Unknown invoice item");
-      const c = CATALOGUE[code], line = items.find((i) => i.code === code);
+      const c = ALARM_CODES.includes(code) ? { ...CATALOGUE[code], cents: alarmCents } : CATALOGUE[code], line = items.find((i) => i.code === code);
       const photos = code === 'controller' && it.photos !== undefined ? cleanControllerPhotos(it.photos) : undefined;
       if (line) {
         line.qty += qty; line.amount_cents = line.unit_cents * line.qty;
@@ -107,6 +108,15 @@ function withQuoteDiscount(items, discountCents) {
 async function invoiceQuote(job) {
   const ref = job.installation_quote_ref || job.quote_ref;
   return J.latestQuote(job.lead_id, job.email, ref, { required: !!ref && job.work_type === "install" });
+}
+
+// The alarm rate this job was sold at: its quote first, then when the customer's lead came in.
+async function jobAlarmCents(job, quote) {
+  const ref = job.installation_quote_ref || job.quote_ref;
+  if (ref && quote?.ref === ref && [Fee.ALARM_LEGACY_CENTS, Fee.ALARM_CURRENT_CENTS].includes(quote.alarm_unit_cents)) return quote.alarm_unit_cents;
+  const lead = job.lead_id ? (await sb(`leads?id=eq.${encodeURIComponent(job.lead_id)}&select=created_at&limit=1`))?.[0] : null;
+  const dated = lead?.created_at ? lead : job.created_at ? job : null;
+  return dated ? Fee.alarmCentsForLead(dated) : Fee.ALARM_LEGACY_CENTS;
 }
 
 // Only use the specific quote attached to this installation. Unknown is not zero.
@@ -315,9 +325,10 @@ async function jobDetail(job) {
     if ((preview.find(i => i.code === QUOTE_DISCOUNT)?.amount_cents || 0) !== savedDiscount) job = { ...job, approved_at: null };
     items = preview;
   }
+  const alarmCents = await jobAlarmCents(job, quote);
   return {
     job, quote, credits, items, quote_discount_cents: discount, booking_fee_cents: I.tracked(job) ? 0 : bookingFee, totals: totals(items, credits), bank: require("./_job-invoice").BANK,
-    alarm_codes: ALARM_CODES, catalogue: Object.entries(CATALOGUE).map(([code, c]) => ({ code, label: c.label, cents: c.cents })),
+    alarm_codes: ALARM_CODES, catalogue: Object.entries(CATALOGUE).map(([code, c]) => ({ code, label: c.label, cents: ALARM_CODES.includes(code) ? alarmCents : c.cents })),
     warranty: W.isWarranty(job), faults: W.FAULTS, inspection_only: I.isInspection(job), inspection_labels: I.LABELS,
   };
 }
@@ -440,10 +451,11 @@ async function handler(req, res) {
           const previous = (job.invoice_items || []).find(entry => entry.code === 'controller');
           return previous?.photos ? { ...item, photos: previous.photos.slice(0, J.intIn(item.qty, 0, 50, 0)) } : item;
         }) : b.items;
-        const work = b.items === undefined ? job.invoice_items || [] : priceItems(raw);
+        const quote = await invoiceQuote(job);
+        const work = b.items === undefined ? job.invoice_items || [] : priceItems(raw, undefined, await jobAlarmCents(job, quote));
         const discount = job.pay_status === "paid"
           ? -(job.invoice_items?.find(i => i.code === QUOTE_DISCOUNT)?.amount_cents || 0)
-          : quoteDiscount(job, await invoiceQuote(job));
+          : quoteDiscount(job, quote);
         const items = I.installItems(withQuoteDiscount(work, discount), job);
         if (b.approve && job.pay_status !== "paid" && (discount || b.quote_discount_cents) && b.quote_discount_cents !== discount) {
           throw fail(409, "The quote discount changed. Refresh the job and review the invoice before approving.");

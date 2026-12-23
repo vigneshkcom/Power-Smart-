@@ -99,6 +99,7 @@ module.exports = async (req, res) => {
         discount,
         callout_fee: savedFee,
         callout_included: calloutIncluded,
+        alarm_price: params.get("price") === "85" ? 85 : 79,
         created_at: email.created_at,
         ref: email.quote_ref || "",
         total: Number(email.quote_total || 0),

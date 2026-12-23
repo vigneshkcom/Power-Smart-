@@ -10,7 +10,9 @@ const SUPPORT_EMAIL = "support@powersmartco.com.au";
 const ABN = "41 669 943 720";
 const QUOTE_VALID_DAYS = 30;
 
+// PRICE_ALARM is the earlier rate, still honoured for existing customers (see _callout-fee.js).
 const PRICE_ALARM = 79;
+const PRICE_ALARM_CURRENT = 85;
 const PRICE_CTRL = 35;
 const FEE_CALLOUT = 50;
 const FEE_INSPECT = 120;
@@ -41,7 +43,8 @@ function normalise(body) {
   return { serviceMode, alarmQty, controllerQty, discount };
 }
 
-function buildQuote({ serviceMode, alarmQty, controllerQty, discount, calloutFee = FEE_CALLOUT, calloutIncluded = false }) {
+function buildQuote({ serviceMode, alarmQty, controllerQty, discount, calloutFee = FEE_CALLOUT, calloutIncluded = false, alarmPrice = PRICE_ALARM }) {
+  if (![PRICE_ALARM, PRICE_ALARM_CURRENT].includes(alarmPrice)) throw new Error('Invalid smoke alarm price.');
   if (![35, 50].includes(calloutFee)) throw new Error('Invalid electrician call-out fee.');
   const lines = [];
   let payableToday, balance, waiverNote = "";
@@ -51,7 +54,7 @@ function buildQuote({ serviceMode, alarmQty, controllerQty, discount, calloutFee
     balance = 0;
     waiverNote = `If your home needs upgrading and you proceed with us, this $120 inspection fee is waived in full. ${calloutIncluded ? `The previously quoted ${fmt(calloutFee)} deposit comes off your installation quote.` : `The ${fmt(calloutFee)} electrician call-out fee applies to an installation.`}`;
   } else {
-    lines.push({ label: "Anka Smoke Alarms - photoelectric, interconnected, supplied & installed", qty: alarmQty, unit: PRICE_ALARM, amount: alarmQty * PRICE_ALARM });
+    lines.push({ label: "Anka Smoke Alarms - photoelectric, interconnected, supplied & installed", qty: alarmQty, unit: alarmPrice, amount: alarmQty * alarmPrice });
     if (controllerQty > 0) {
       lines.push({ label: "Smoke alarm remote controller (test / hush / locate)", qty: controllerQty, unit: PRICE_CTRL, amount: controllerQty * PRICE_CTRL });
     }
@@ -59,7 +62,7 @@ function buildQuote({ serviceMode, alarmQty, controllerQty, discount, calloutFee
     // New quotes and historical $35 quotes show the call-out as an additional line.
     if (!calloutIncluded) lines.push({ label: "Electrician call-out fee", qty: 1, unit: calloutFee, amount: calloutFee });
     payableToday = calloutFee;
-    balance = alarmQty * PRICE_ALARM + controllerQty * PRICE_CTRL;
+    balance = alarmQty * alarmPrice + controllerQty * PRICE_CTRL;
     const off = Math.min(Math.max(0, Number(discount) || 0), calloutIncluded ? Math.max(0, balance - calloutFee) : balance);
     if (off > 0) {
       lines.push({ label: "Discount", qty: 1, unit: -off, amount: -off });
@@ -78,7 +81,7 @@ function fmtDate(d) {
   return d.toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" });
 }
 
-function acceptUrl({ ref, customerName, customerEmail, serviceMode, alarmQty, controllerQty, discount, calloutFee = FEE_CALLOUT, calloutIncluded = false, agentName }) {
+function acceptUrl({ ref, customerName, customerEmail, serviceMode, alarmQty, controllerQty, discount, calloutFee = FEE_CALLOUT, calloutIncluded = false, agentName, alarmPrice = PRICE_ALARM }) {
   const p = new URLSearchParams({
     ref: ref || "",
     name: customerName || "",
@@ -89,6 +92,7 @@ function acceptUrl({ ref, customerName, customerEmail, serviceMode, alarmQty, co
     fee: String(calloutFee),
     ...(!calloutIncluded && calloutFee === 50 ? { model: "additional" } : {}),
     ...(discount > 0 ? { disc: String(discount) } : {}),
+    ...(alarmPrice !== PRICE_ALARM ? { price: String(alarmPrice) } : {}),
     agent: agentName || "",
   });
   return `${QUOTE_SITE}/accept?${p.toString()}`;
@@ -270,6 +274,6 @@ ${SITE}`;
 
 module.exports = {
   SITE, QUOTE_SITE, PHONE_DISPLAY, PHONE_TEL, SUPPORT_EMAIL, ABN, QUOTE_VALID_DAYS,
-  PRICE_ALARM, PRICE_CTRL, FEE_CALLOUT, FEE_INSPECT,
+  PRICE_ALARM, PRICE_ALARM_CURRENT, PRICE_CTRL, FEE_CALLOUT, FEE_INSPECT,
   fmt, escapeHtml, normalise, buildQuote, fmtDate, acceptUrl, renderQuoteEmail,
 };
