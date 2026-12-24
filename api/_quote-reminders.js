@@ -6,6 +6,11 @@ const QP = require('./_quote-payments');
 const QUOTE_SITE = 'https://quotes.powersmartco.com.au';
 const { logEmail } = require('./_maillog');
 const DAY = 86400000;
+// Resume automatic reminders for quotes sent on or after 24 Dec 2026 (Sydney local date).
+// Older quotes stay available for manual reminders but never enter the automatic backlog.
+const AUTOMATIC_START_AT = '2026-12-23T13:00:00.000Z';
+const AUTOMATIC_SCOPE_REASON = 'Automatic reminders apply to quotes sent on or after 24 December 2026';
+function inAutomaticScope(q) { return Date.parse(q?.created_at) >= Date.parse(AUTOMATIC_START_AT); }
 const enc = encodeURIComponent;
 const uuid = v => /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(String(v || ''));
 const first = rows => rows?.[0];
@@ -86,11 +91,12 @@ async function summary(leadId) {
   const available=c.lead.stage==='quote_sent' && hasCurrentSentQuote(c);
   const runs=available ? await SB.sb(`quote_reminder_runs?lead_id=eq.${leadId}&select=*&order=created_at.desc&limit=30`) : [];
   const reason=await eligibility(c);
+  const automaticReason=reason || (!inAutomaticScope(c.q) ? AUTOMATIC_SCOPE_REASON : null);
   const s=c.s;
   const activeRuns=(runs || []).filter(r=>r.quote_id===s?.quote_id && !r.manual);
-  return {available,enabled:available && Boolean(s?.enabled),unsubscribed:s?.unsubscribed || false,
-    eligible:!reason,reason:reason || (s?.reminder_count>=3?'Three-reminder limit reached':null),
-    next_at:!reason && s?.next_at && s.reminder_count<3?nextWindow(s.next_at):null,
+  return {available,enabled:available && inAutomaticScope(c.q) && Boolean(s?.enabled),unsubscribed:s?.unsubscribed || false,
+    eligible:!automaticReason,reason:automaticReason || (s?.reminder_count>=3?'Three-reminder limit reached':null),
+    next_at:!automaticReason && s?.next_at && s.reminder_count<3?nextWindow(s.next_at):null,
     rounds_attempted:s?.reminder_count || 0,
     reminders_sent:activeRuns.filter(r=>r.sms_status==='submitted' && r.email_status==='submitted').length,
     sms_sent:activeRuns.filter(r=>r.sms_status==='submitted').length,email_sent:activeRuns.filter(r=>r.email_status==='submitted').length,
@@ -102,6 +108,7 @@ async function toggle(leadId,enabled,actor) {
   if(c.lead.stage!=='quote_sent' || !hasCurrentSentQuote(c))throw new Error('Send a quote and keep the lead in Quote Sent before changing reminders');
   if(enabled){
     if(!c.s)throw new Error('Send a quote before enabling reminders');
+    if(!inAutomaticScope(c.q))throw new Error(AUTOMATIC_SCOPE_REASON);
     if(c.s.reminder_count>=3)throw new Error('Three reminders have already been attempted for this quote. Send a new quote to start a new sequence.');
     const pending=await SB.sb(`quote_reminder_runs?lead_id=eq.${leadId}&quote_id=eq.${c.s.quote_id}&or=(sms_status.in.(pending,sending,unknown),email_status.in.(pending,sending,unknown))&select=id&limit=1`);
     if(pending?.length)throw new Error('A previous reminder is still processing or uncertain. Review its history before resuming.');
@@ -194,10 +201,12 @@ async function work({dryRun=false,now=new Date()}={}) {
     await patchRun(r.id,{error:'Interrupted reminder; verify provider records before resuming',finished_at:now.toISOString()});
     await pause(r.lead_id,'Interrupted reminder needs review',r.quote_id);
   }
-  const due=await SB.sb(`quote_reminder_settings?enabled=eq.true&unsubscribed=eq.false&next_at=lte.${enc(now.toISOString())}&reminder_count=lt.3&select=${settingFields}&order=next_at.asc&limit=50`);
+  const due=await SB.sb(`quote_reminder_settings?enabled=eq.true&unsubscribed=eq.false&next_at=lte.${enc(now.toISOString())}&reminder_count=lt.3&select=${settingFields},sent_emails!inner(created_at)&sent_emails.created_at=gte.${enc(AUTOMATIC_START_AT)}&order=next_at.asc&limit=50`);
   let inspected=0;
   for(const s of due || []) {
     const c=await context(s.lead_id); inspected++;
+    // Recheck the currently linked quote before claiming (including a concurrent quote update).
+    if(!inAutomaticScope(c.q) || c.s?.quote_id!==s.quote_id)continue;
     const reason=await eligibility(c,now,{refreshPayment:!dryRun});
     if(reason){if(!dryRun)await pause(s.lead_id,reason,s.quote_id);continue;}
     if(dryRun)return {dry_run:true,due_count:due.length,eligible:true,inspected};
@@ -206,8 +215,8 @@ async function work({dryRun=false,now=new Date()}={}) {
   }
   return {dry_run:dryRun,due_count:due?.length || 0,inspected,processed:0};
 }
-// Automatic quote follow-ups are paused. Set to false and deploy to resume. Manual "Send reminder now" still works.
-const AUTOMATIC_PAUSED = true;
+// The database worker's active flag provides the operational pause switch.
+const AUTOMATIC_PAUSED = false;
 async function handler(req,res) {
   res.setHeader('Cache-Control','no-store');
   try {
